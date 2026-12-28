@@ -1038,6 +1038,40 @@ static void flush_sbc_pack(void) {
     }
 }
 
+/* ---- Owner-only gate (mgcommands.h, "Token proof") ----------------------
+ * The microphone, audio and video streams to the gadget and settings are
+ * taken only from a connection whose token proof matched. A gadget with no
+ * stored token cannot match a proof, so these commands stay off until setup
+ * is complete and the phone connects again. */
+static bool mg_owner_ok(void) {
+    return g_con_handle != HCI_CON_HANDLE_INVALID && mgtp_matched(&g_proof);
+}
+
+static bool mg_cmd_needs_proof(const uint8_t *b, uint16_t n) {
+    if (n < 1) return false;
+    switch (b[0]) {
+        case 1:    /* mg_command_start_mic */
+        case 0x08: /* mg_command_change_data_type (playback format) */
+        case 65:   /* mg_command_set_settings */
+            return true;
+        case 29:   /* mg_command_stream_audio: start_streaming only */
+            return n >= 2 && b[1] == 2;
+        case 0x84: /* mg_command_stream_video: start and inline frames */
+            return n >= 2 && (b[1] == 1 || b[1] == 3);
+        default:
+            return false;
+    }
+}
+
+static void mg_refuse(uint8_t cmd) {
+    const uint8_t err[3] = { 25, cmd, 6 }; /* mg_command_error, proof_required */
+    printf("[!] MG cmd=0x%02x refused: token proof not matched\n", cmd);
+    if (g_con_handle != HCI_CON_HANDLE_INVALID && g_mg_ctrl_cccd) {
+        ctrl_q_push(err, sizeof(err), "error(proof_required)");
+        ctrl_q_flush();
+    }
+}
+
 static void on_mic_sbc_frame(const uint8_t *frame, size_t len) {
     if (len == 0) return;
     if (g_sbc_ok == 0 && g_sbc_pack_len == 0) {
@@ -1069,6 +1103,10 @@ static void ble_request_idle_link(void) {
 
 static void start_mic_streaming(void) {
     if (glass_audio_is_capturing()) return;
+    if (!mg_owner_ok()) {
+        printf("[!] Mic start refused: token proof not matched\n");
+        return;
+    }
     ble_request_fast_link("mic_start");
     if (g_pending_stop_mic && g_sbc_pack_len > 0) {
         /* Finish draining the previous turn cleanly before starting a new one */
@@ -1204,6 +1242,10 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
         case ATT_CHARACTERISTIC_732CE4AB_9F36_4F11_9147_0BAC4FCE97C4_01_VALUE_HANDLE:
             printf("[*] MG Control write (%u bytes), cmd=0x%02x\n",
                    buffer_size, buffer_size > 0 ? buffer[0] : 0xff);
+            if (mg_cmd_needs_proof(buffer, buffer_size) && !mg_owner_ok()) {
+                mg_refuse(buffer[0]);
+                return 0;
+            }
             if (buffer_size >= 1 && buffer[0] == 1) { /* mg_command_start_mic */
                 printf("[+] MG start_mic requested\n");
                 start_mic_streaming();
@@ -1349,6 +1391,7 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
             return 0;
 
         case ATT_CHARACTERISTIC_5B84AFDF_3B31_4FEF_89E6_514A4A97ABB3_01_VALUE_HANDLE:
+            if (!mg_owner_ok()) return 0; /* stream data only after the token proof */
             if (glass_video_is_active()) {
                 glass_video_feed(buffer, buffer_size);
             } else {
@@ -1446,6 +1489,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             g_av_need_ident = false;
             mgtp_reset(&g_proof);
             ctrl_q_clear();
+            if (glass_audio_is_capturing()) glass_audio_stop_capture();
+            if (glass_audio_is_playing()) glass_audio_stop_playback();
             glass_video_stop();
             set_hud_state(HUD_STATE_ADVERTISING, "WAITING FOR MUSE");
             update_advertising();

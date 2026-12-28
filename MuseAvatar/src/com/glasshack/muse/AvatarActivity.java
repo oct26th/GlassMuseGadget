@@ -36,6 +36,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 
@@ -372,7 +373,7 @@ public class AvatarActivity extends Activity implements SensorEventListener {
             public void run() {
                 DatagramSocket sock = null;
                 try {
-                    sock = new DatagramSocket(49999);
+                    sock = new DatagramSocket(49999, InetAddress.getLoopbackAddress());
                     byte[] buf = new byte[256];
                     while (mRunning) {
                         DatagramPacket pkt = new DatagramPacket(buf, buf.length);
@@ -419,7 +420,7 @@ public class AvatarActivity extends Activity implements SensorEventListener {
                         AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                         bufSize, AudioTrack.MODE_STREAM);
 
-                    sock = new DatagramSocket(49998);
+                    sock = new DatagramSocket(49998, InetAddress.getLoopbackAddress());
                     sock.setReceiveBufferSize(262144);
                     sock.setSoTimeout(300);
 
@@ -515,7 +516,7 @@ public class AvatarActivity extends Activity implements SensorEventListener {
             public void run() {
                 DatagramSocket sock = null;
                 try {
-                    sock = new DatagramSocket(49997);
+                    sock = new DatagramSocket(49997, InetAddress.getLoopbackAddress());
                     sock.setReceiveBufferSize(131072);
                     byte[] pktBuf = new byte[65507];
                     while (mRunning) {
