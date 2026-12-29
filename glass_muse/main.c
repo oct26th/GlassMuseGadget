@@ -973,7 +973,7 @@ static void ctrl_q_flush(void) {
 
 static uint32_t g_sbc_ok = 0;
 static uint32_t g_sbc_err = 0;
-static uint8_t g_sbc_pack[16384];
+static uint8_t g_sbc_pack[65536];
 static size_t g_sbc_pack_len = 0;
 static uint32_t g_sbc_pack_last_ms = 0;
 static bool g_pending_stop_mic = false;
@@ -1007,7 +1007,7 @@ static void flush_sbc_pack(void) {
         return;
     }
     /* Per mgcommands.h line 158: live audio notifications MUST contain whole codec frames only! */
-    const size_t frame_sz = 36; /* SBC 16kHz mono bitpool=14 (13 frames = 468B = 104ms audio/packet!) */
+    const size_t frame_sz = GLASS_SBC_FRAME_BYTES;
     if (g_sbc_pack_len < frame_sz) {
         if (!g_pending_stop_mic) return;
         g_sbc_pack_len = 0;
@@ -1126,9 +1126,9 @@ static void start_mic_streaming(void) {
     g_sbc_pack_last_ms = now_ms();
     /* Official 9-byte change_data_type format (zephyr/src/mg_codec.c):
      * cmd=8, type=SBC(1), rate=16000(u16 LE), ch=1, frame_bytes=36(u16 LE), frame_us=8000(u16 LE) */
-    const uint8_t dt_sbc[9] = { 8, 1, 0x80, 0x3e, 1, 36, 0, 0x40, 0x1f };
+    const uint8_t dt_sbc[9] = { 8, 1, 0x80, 0x3e, 1, GLASS_SBC_FRAME_BYTES, 0, 0x40, 0x1f };
     if (g_con_handle != HCI_CON_HANDLE_INVALID && g_mg_ctrl_cccd) {
-        ctrl_q_push(dt_sbc, sizeof(dt_sbc), "change_data_type(SBC 36B)");
+        ctrl_q_push(dt_sbc, sizeof(dt_sbc), "change_data_type(SBC)");
         ctrl_q_flush();
     }
     glass_audio_start_capture(on_mic_sbc_frame);
@@ -1382,8 +1382,8 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
                         ans[al++] = 10; ans[al++] = g_speaker_volume;
                     } else if (prm == 13) { /* capture_sample_rate: 16000 Hz, u16 LE */
                         ans[al++] = 13; ans[al++] = 0x80; ans[al++] = 0x3e;
-                    } else if (prm == 14) { /* capture_bitrate_kbps: SBC 36 B / 8 ms */
-                        ans[al++] = 14; ans[al++] = 36; ans[al++] = 0;
+                    } else if (prm == 14) { /* capture_bitrate_kbps: frame bytes each 8 ms */
+                        ans[al++] = 14; ans[al++] = GLASS_SBC_FRAME_BYTES; ans[al++] = 0;
                     } else {
                         unknown = true;
                         break;

@@ -19,6 +19,15 @@ void glass_audio_close(void);
 /* Capture (Push-to-Talk microphone -> SBC/LC3 frames). */
 int glass_audio_start_capture(glass_audio_sbc_cb_t cb);
 int glass_audio_start_capture_codec(uint8_t codec, glass_audio_sbc_cb_t cb);
+/* SBC capture: 16 kHz mono, 16 blocks, 8 subbands, loudness allocation.
+ * Bitpool 26 gives 60-byte frames each 8 ms (60 kb/s). This is the default of
+ * the official gadget firmware (zephyr/Kconfig.mg MG_SBC_BITPOOL, esp32
+ * mg_config.h). Build with -DGLASS_SBC_BITPOOL=14 for 36-byte frames. */
+#ifndef GLASS_SBC_BITPOOL
+#define GLASS_SBC_BITPOOL 26
+#endif
+#define GLASS_SBC_FRAME_BYTES (8 + 2 * GLASS_SBC_BITPOOL)
+
 void glass_audio_stop_capture(void);
 void glass_audio_poll_capture(void);
 bool glass_audio_is_capturing(void);
