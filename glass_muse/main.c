@@ -1678,6 +1678,20 @@ int main(int argc, char **argv) {
             g_hud_enabled = false;
         } else if (strcmp(argv[i], "--sdk-token") == 0 && i + 1 < argc) {
             strncpy(g_sdk_token, argv[++i], sizeof(g_sdk_token) - 1);
+        } else if (strcmp(argv[i], "--sdk-token-file") == 0 && i + 1 < argc) {
+            /* Read the token from a file, then delete the file. The token is
+             * then not in the process arguments (ps, /proc/<pid>/cmdline). */
+            const char *tok_path = argv[++i];
+            FILE *tf = fopen(tok_path, "r");
+            if (tf) {
+                if (fgets(g_sdk_token, sizeof(g_sdk_token), tf)) {
+                    g_sdk_token[strcspn(g_sdk_token, "\r\n")] = '\0';
+                }
+                fclose(tf);
+            } else {
+                perror("[-] --sdk-token-file: open failed");
+            }
+            unlink(tok_path);
         } else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) {
             run_seconds = atoi(argv[++i]);
         }
