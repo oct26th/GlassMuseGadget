@@ -1692,6 +1692,10 @@ int main(int argc, char **argv) {
                 perror("[-] --sdk-token-file: open failed");
             }
             unlink(tok_path);
+        } else if (strcmp(argv[i], "--no-avatar-sync") == 0) {
+            /* Skip the avatar download. It sends megabytes through the
+             * device session and uses the BLE link that the voice needs. */
+            g_av_synced_once = true;
         } else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) {
             run_seconds = atoi(argv[++i]);
         }
