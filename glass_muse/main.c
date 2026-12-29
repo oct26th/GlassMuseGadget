@@ -974,6 +974,17 @@ static void ctrl_q_flush(void) {
 static uint32_t g_sbc_ok = 0;
 static uint32_t g_sbc_err = 0;
 static uint8_t g_sbc_pack[65536];
+/* --dump-uplink: a copy of each Data notification, for a check with a reference decoder. */
+static int g_uplink_dump_fd = -1;
+static void uplink_dump(const uint8_t *data, uint16_t len) {
+    if (g_uplink_dump_fd < 0) return;
+    uint8_t h[2] = { (uint8_t)(len & 0xff), (uint8_t)(len >> 8) };
+    if (write(g_uplink_dump_fd, h, 2) != 2 || (len && write(g_uplink_dump_fd, data, len) != (ssize_t)len)) {
+        printf("[!] Uplink dump write failed, dump stopped\n");
+        close(g_uplink_dump_fd);
+        g_uplink_dump_fd = -1;
+    }
+}
 static size_t g_sbc_pack_len = 0;
 static uint32_t g_sbc_pack_last_ms = 0;
 static bool g_pending_stop_mic = false;
@@ -1026,6 +1037,7 @@ static void flush_sbc_pack(void) {
                                 g_sbc_pack, (uint16_t)chunk);
     if (err == ERROR_CODE_SUCCESS) {
         g_sbc_ok++;
+        uplink_dump(g_sbc_pack, (uint16_t)chunk);
         g_sbc_pack_len -= chunk;
         if (g_sbc_pack_len > 0) {
             memmove(g_sbc_pack, g_sbc_pack + chunk, g_sbc_pack_len);
@@ -1127,6 +1139,7 @@ static void start_mic_streaming(void) {
     /* Official 9-byte change_data_type format (zephyr/src/mg_codec.c):
      * cmd=8, type=SBC(1), rate=16000(u16 LE), ch=1, frame_bytes=36(u16 LE), frame_us=8000(u16 LE) */
     const uint8_t dt_sbc[9] = { 8, 1, 0x80, 0x3e, 1, GLASS_SBC_FRAME_BYTES, 0, 0x40, 0x1f };
+    uplink_dump(NULL, 0); /* a record of length 0 starts each turn */
     if (g_con_handle != HCI_CON_HANDLE_INVALID && g_mg_ctrl_cccd) {
         ctrl_q_push(dt_sbc, sizeof(dt_sbc), "change_data_type(SBC)");
         ctrl_q_flush();
@@ -1746,6 +1759,10 @@ int main(int argc, char **argv) {
                 perror("[-] --sdk-token-file: open failed");
             }
             unlink(tok_path);
+        } else if (strcmp(argv[i], "--dump-uplink") == 0 && i + 1 < argc) {
+            /* Records: uint16 LE length, then the bytes of one Data notification. */
+            g_uplink_dump_fd = open(argv[++i], O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            printf("[*] Uplink dump %s\n", g_uplink_dump_fd >= 0 ? "on" : "FAILED to open");
         } else if (strcmp(argv[i], "--mic-gain") == 0 && i + 1 < argc) {
             /* A unit with a quiet microphone path needs more than the default 6. */
             glass_audio_set_mic_gain(atoi(argv[++i]));
