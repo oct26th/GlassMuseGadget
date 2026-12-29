@@ -373,7 +373,7 @@ public class AvatarActivity extends Activity implements SensorEventListener {
             public void run() {
                 DatagramSocket sock = null;
                 try {
-                    sock = new DatagramSocket(49999, InetAddress.getLoopbackAddress());
+                    sock = new DatagramSocket(49999, InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }));
                     byte[] buf = new byte[256];
                     while (mRunning) {
                         DatagramPacket pkt = new DatagramPacket(buf, buf.length);
@@ -420,7 +420,7 @@ public class AvatarActivity extends Activity implements SensorEventListener {
                         AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                         bufSize, AudioTrack.MODE_STREAM);
 
-                    sock = new DatagramSocket(49998, InetAddress.getLoopbackAddress());
+                    sock = new DatagramSocket(49998, InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }));
                     sock.setReceiveBufferSize(262144);
                     sock.setSoTimeout(300);
 
@@ -516,7 +516,7 @@ public class AvatarActivity extends Activity implements SensorEventListener {
             public void run() {
                 DatagramSocket sock = null;
                 try {
-                    sock = new DatagramSocket(49997, InetAddress.getLoopbackAddress());
+                    sock = new DatagramSocket(49997, InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }));
                     sock.setReceiveBufferSize(131072);
                     byte[] pktBuf = new byte[65507];
                     while (mRunning) {
