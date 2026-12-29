@@ -74,6 +74,7 @@ static bool g_send_mg_status = false;
 static uint8_t g_mg_status_step = 0;
 static bool g_hud_enabled = true;
 static bool g_ptt_enabled = true;
+static uint8_t g_speaker_volume = 80; /* mg_setting_parameter_speaker_volume, percent */
 static uint32_t g_last_batt_ms = 0;
 static uint32_t g_last_buf_upd_ms = 0;
 static uint32_t g_state_since_ms = 0;
@@ -1069,7 +1070,8 @@ static bool mg_cmd_needs_proof(const uint8_t *b, uint16_t n) {
 }
 
 static void mg_refuse(uint8_t cmd) {
-    const uint8_t err[3] = { 25, cmd, 6 }; /* mg_command_error, proof_required */
+    /* [mg_command_error, cmd, mg_error_data_code, proof_required (u16 LE)] */
+    const uint8_t err[5] = { 25, cmd, 1, 6, 0 };
     printf("[!] MG cmd=0x%02x refused: token proof not matched\n", cmd);
     if (g_con_handle != HCI_CON_HANDLE_INVALID && g_mg_ctrl_cccd) {
         ctrl_q_push(err, sizeof(err), "error(proof_required)");
@@ -1247,6 +1249,13 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
         case ATT_CHARACTERISTIC_732CE4AB_9F36_4F11_9147_0BAC4FCE97C4_01_VALUE_HANDLE:
             printf("[*] MG Control write (%u bytes), cmd=0x%02x\n",
                    buffer_size, buffer_size > 0 ? buffer[0] : 0xff);
+            /* Debug: the bytes of each write, but not the session (0x89) and
+             * not the token proof (34). */
+            if (buffer_size > 0 && buffer[0] != 0x89 && buffer[0] != 34) {
+                printf("[*] MG Control bytes:");
+                for (uint16_t di = 0; di < buffer_size && di < 48; di++) printf(" %02x", buffer[di]);
+                printf("\n");
+            }
             if (mg_cmd_needs_proof(buffer, buffer_size) && !mg_owner_ok()) {
                 mg_refuse(buffer[0]);
                 return 0;
@@ -1354,10 +1363,50 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
                 if (mgtp_matched(&g_proof)) {
                     set_hud_state(HUD_STATE_CONNECTED_IDLE, "HOLD CAMERA BUTTON");
                 }
+            } else if (buffer_size >= 2 && buffer[0] == 63) { /* mg_command_get_settings */
+                /* mgcommands.h: the answer is [get_settings, (parameter, value)...].
+                 * "Clients read it [speaker_volume] with get_settings at connect". */
+                uint8_t ans[32];
+                uint16_t al = 0;
+                bool unknown = false;
+                ans[al++] = 63;
+                for (uint16_t gi = 1; gi < buffer_size && al + 3 <= sizeof(ans); gi++) {
+                    uint8_t prm = buffer[gi];
+                    if (prm == 0) {         /* spec_version: MG_SPEC_VERSION */
+                        ans[al++] = 0; ans[al++] = 1;
+                    } else if (prm == 2) {  /* push_to_talk_enabled */
+                        ans[al++] = 2; ans[al++] = g_ptt_enabled ? 1 : 0;
+                    } else if (prm == 7) {  /* audio_codec: mg_data_type_audio_sbc */
+                        ans[al++] = 7; ans[al++] = 1;
+                    } else if (prm == 10) { /* speaker_volume, percent */
+                        ans[al++] = 10; ans[al++] = g_speaker_volume;
+                    } else if (prm == 13) { /* capture_sample_rate: 16000 Hz, u16 LE */
+                        ans[al++] = 13; ans[al++] = 0x80; ans[al++] = 0x3e;
+                    } else if (prm == 14) { /* capture_bitrate_kbps: SBC 36 B / 8 ms */
+                        ans[al++] = 14; ans[al++] = 36; ans[al++] = 0;
+                    } else {
+                        unknown = true;
+                        break;
+                    }
+                }
+                if (al > 1) {
+                    ctrl_q_push(ans, al, "get_settings answer");
+                }
+                if (unknown) {
+                    /* [mg_command_error, cmd, mg_error_data_code, unsupported (u16 LE)] */
+                    const uint8_t uerr[5] = { 25, 63, 1, 1, 0 };
+                    ctrl_q_push(uerr, sizeof(uerr), "error(unsupported)");
+                }
+                ctrl_q_flush();
+                printf("[+] MG get_settings answered (%u B, unknown=%d)\n", al, unknown ? 1 : 0);
             } else if (buffer_size >= 3 && buffer[0] == 65) { /* mg_command_set_settings */
                 printf("[*] MG set_settings raw (%u B):", buffer_size);
                 for (uint16_t i = 0; i < buffer_size; i++) printf(" %02x", buffer[i]);
                 printf("\n");
+                if (buffer[1] == 10) { /* speaker_volume */
+                    g_speaker_volume = buffer[2];
+                    printf("[+] MG set_settings: speaker_volume=%u\n", g_speaker_volume);
+                }
                 if (buffer[1] == 2) { /* push_to_talk_enabled */
                     g_ptt_enabled = (buffer[2] != 0);
                     printf("[+] MG set_settings: push_to_talk_enabled=%d\n", g_ptt_enabled ? 1 : 0);
