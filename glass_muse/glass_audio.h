@@ -32,6 +32,8 @@ void glass_audio_stop_capture(void);
 void glass_audio_poll_capture(void);
 bool glass_audio_is_capturing(void);
 bool glass_audio_vad_should_stop(uint32_t now_ms);
+/* Linear gain on the raw microphone samples, 1 to 200. Default 6. */
+void glass_audio_set_mic_gain(int gain);
 
 /* Playback (SBC or LC3 frames from Muse -> UDP 49998 48kHz AudioTrack). */
 int glass_audio_start_playback(uint32_t sample_rate_hz);

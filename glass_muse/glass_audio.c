@@ -55,6 +55,7 @@ static int g_cap_channels = 1;
 static uint32_t g_cap_frames_total = 0;
 static uint32_t g_cap_sbc_sent = 0;
 static int g_cap_peak = 0;
+static int g_mic_gain = 6; /* linear gain on the raw capture samples */
 static int g_cap_chunk_peak = 0;
 static uint32_t g_cap_start_ms = 0;
 static uint32_t g_cap_last_voice_ms = 0;
@@ -255,6 +256,13 @@ bool glass_audio_is_capturing(void) {
     return g_capturing;
 }
 
+void glass_audio_set_mic_gain(int gain) {
+    if (gain < 1) gain = 1;
+    if (gain > 200) gain = 200;
+    g_mic_gain = gain;
+    printf("[*] Mic gain set to %dx\n", g_mic_gain);
+}
+
 bool glass_audio_vad_should_stop(uint32_t now_ms) {
     (void)now_ms; /* always use same CLOCK_MONOTONIC source as g_cap_start_ms */
     if (!g_capturing) return false;
@@ -299,7 +307,7 @@ void glass_audio_poll_capture(void) {
     g_cap_frames_total += (uint32_t)frames;
     int cpeak = 0;
     for (int i = 0; i < frames; i++) {
-        int32_t boosted = (int32_t)raw[i * g_cap_channels] * 6; /* balanced 6x gain (clear STT, minimal clipping) */
+        int32_t boosted = (int32_t)raw[i * g_cap_channels] * g_mic_gain;
         if (boosted > 32767) boosted = 32767;
         else if (boosted < -32768) boosted = -32768;
         int16_t s = (int16_t)boosted;
@@ -323,7 +331,8 @@ void glass_audio_poll_capture(void) {
         }
     }
     g_cap_chunk_peak = cpeak;
-    if (cpeak > 2200) {
+    /* Voice threshold: 2200 at the default gain 6, scaled with the gain. */
+    if (cpeak > (2200 * g_mic_gain) / 6) {
         g_cap_speech_seen = true;
         g_cap_last_voice_ms = audio_now_ms();
     }

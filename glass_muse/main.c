@@ -1746,6 +1746,9 @@ int main(int argc, char **argv) {
                 perror("[-] --sdk-token-file: open failed");
             }
             unlink(tok_path);
+        } else if (strcmp(argv[i], "--mic-gain") == 0 && i + 1 < argc) {
+            /* A unit with a quiet microphone path needs more than the default 6. */
+            glass_audio_set_mic_gain(atoi(argv[++i]));
         } else if (strcmp(argv[i], "--no-avatar-sync") == 0) {
             /* Skip the avatar download. It sends megabytes through the
              * device session and uses the BLE link that the voice needs. */
