@@ -30,6 +30,8 @@
 #include "btstack_run_loop_posix.h"
 #include "btstack_uart.h"
 #include "hci_transport_h4.h"
+#include "hci_dump.h"
+#include "hci_dump_posix_stdout.h"
 
 #include "glass_audio.h"
 #include "glass_muse_gatt.h"
@@ -975,6 +977,7 @@ static uint32_t g_sbc_ok = 0;
 static uint32_t g_sbc_err = 0;
 static uint8_t g_sbc_pack[65536];
 /* --dump-uplink: a copy of each Data notification, for a check with a reference decoder. */
+static bool g_hci_init_log = false; /* --hci-init-log: HCI packets until the stack works */
 static int g_uplink_dump_fd = -1;
 static void uplink_dump(const uint8_t *data, uint16_t len) {
     if (g_uplink_dump_fd < 0) return;
@@ -1502,6 +1505,13 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 bd_addr_t local_addr;
                 gap_local_bd_addr(local_addr);
+                if (g_hci_init_log) {
+                    /* Stop here: packets after this point can hold session data. */
+                    hci_dump_enable_packet_log(false);
+                    hci_dump_init(NULL);
+                    g_hci_init_log = false;
+                    printf("[*] HCI init log off\n");
+                }
                 printf("[+] BTstack WORKING! Local BD_ADDR: %s\n", bd_addr_to_str(local_addr));
                 uint8_t batt = read_glass_battery();
                 printf("[*] Battery level: %u%%\n", batt);
@@ -1741,6 +1751,8 @@ int main(int argc, char **argv) {
             do_rfkill = false;
         } else if (strcmp(argv[i], "--load-hcd") == 0) {
             load_hcd = true;
+        } else if (strcmp(argv[i], "--hci-init-log") == 0) {
+            g_hci_init_log = true;
         } else if (strcmp(argv[i], "--no-hud") == 0) {
             g_hud_enabled = false;
         } else if (strcmp(argv[i], "--sdk-token") == 0 && i + 1 < argc) {
@@ -1818,6 +1830,11 @@ int main(int argc, char **argv) {
            sizeof(g_ws), sizeof(g_setup));
 
     btstack_memory_init();
+    if (g_hci_init_log) {
+        /* Debug: print each HCI packet of the controller start to stdout. */
+        hci_dump_init(hci_dump_posix_stdout_get_instance());
+        printf("[*] HCI init log on\n");
+    }
     btstack_run_loop_init(btstack_run_loop_posix_get_instance());
 
     memset(&g_uart_cfg, 0, sizeof(g_uart_cfg));
