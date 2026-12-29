@@ -1012,7 +1012,12 @@ static void flush_sbc_pack(void) {
         g_sbc_pack_len = 0;
         return;
     }
-    size_t max_bytes = (g_sbc_pack_len > 468) ? 468 : g_sbc_pack_len;
+    /* A notification holds ATT_MTU - 3 bytes at most. BTstack cuts a longer
+     * value with no error, and the cut puts a part of a frame at the end.
+     * An iPhone link has MTU 185: 5 frames (180 bytes) for each notification. */
+    size_t mtu_payload = (g_att_mtu > 3) ? (size_t)(g_att_mtu - 3) : 0;
+    size_t cap = (mtu_payload < 468) ? mtu_payload : 468;
+    size_t max_bytes = (g_sbc_pack_len > cap) ? cap : g_sbc_pack_len;
     size_t chunk = (max_bytes / frame_sz) * frame_sz;
     if (chunk == 0) return;
     int err = att_server_notify(g_con_handle,
